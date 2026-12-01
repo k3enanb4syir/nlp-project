@@ -1,0 +1,103 @@
+PRESENTATION SCRIPT - TASK 3, SLIDES 9 TO 12
+Model Refinement & Multimodal Integration
+Target length: about 60-75 seconds per slide
+All numbers are read from results/ and match report/task3_report.html.
+
+
+==================================================
+SLIDE 9 - Multimodal Architecture
+==================================================
+
+"This diagram is the whole Task 3 pipeline on one slide. There are two branches, and they meet at the bottom.
+
+The top row is the text branch. Each trading session gets about 45 headlines, aligned with the same rule as before: news is matched to the next trading day. A frozen encoder turns each headline into a vector. 'Frozen' means we never train it on exchange-rate data, so it cannot learn the answer. From those vectors we compute the seven channel scores and the three novelty measures. Then we pool everything into one row per day, using only the five headlines most relevant to each channel. The result is X_text: 17 named features. FinBERT has 21, because we also keep its four sentiment scores.
+
+The middle row is the time-series branch. These are the same 16 rate features as Task 2: lagged returns, volatility, momentum, distance from the moving average, and weekday. All of them use only data from before the day we predict.
+
+Then we combine the two branches in two ways.
+
+Early fusion simply puts both feature sets side by side and trains one model, either logistic regression or XGBoost.
+
+Gated late fusion trains a rates-only model and a text-only model separately, then a small meta-model combines their outputs. The meta-model has one extra weight, the gate, which is multiplied by today's novelty. Our idea was that on days with unusual news, the text model might deserve more weight. The meta-model learns from validation data whether that is true.
+
+One important design point: everything in the text branch stays the same for every encoder. Only the encoder box changes. That is what makes rows C1 to C4 a fair comparison. Model type, hyperparameters and how fast old news fades are all chosen on validation, and the test set is scored only once."
+
+
+==================================================
+SLIDE 10 - Model Results & Comparison
+==================================================
+
+"So, did it work? This table is the honest answer. All values are test MCC, where 0 means no better than guessing.
+
+The baseline only uses past exchange rates. It scores 0.032 on direction and 0.010 on large moves, so it is close to chance as well.
+
+We did not choose the text model by looking at the test results. We chose it on validation, which picked GloVe for direction and FastText for large moves. GloVe reaches 0.078 on direction, a gain of 0.046. FastText reaches 0.115 on large moves, a gain of 0.105.
+
+But look at the brackets. These are 95% confidence intervals from a block bootstrap. We resample the test days 2,000 times, in blocks of 10 sessions, and score both models on the same resampled days. Both intervals include zero, so we cannot say that either gain is real.
+
+Large moves are the most promising result. There, the text model is ahead of the baseline in 92% of the resamples. Across all 34 comparisons in our ablation, only one interval excluded zero. With 34 tests at the 95% level, chance alone would give one or two, so we do not count it as a finding.
+
+We also asked whether news works with a delay, by predicting 3, 5 and 7 sessions ahead instead of one. No delayed effect showed up either.
+
+One more point. SBERT actually scored highest on direction, 0.144. But validation picked GloVe. If we switched to SBERT now because it looks good on test, we would be using the test set to make choices. So we do not claim it."
+
+
+==================================================
+SLIDE 11 - Do the Channels React to Real Events?
+==================================================
+
+"Before trusting the channels, we wanted to check that they measure what their names say. This check uses no model and no exchange-rate data. We took three big events where we know which channel should react, and looked at every channel's attention in the five sessions after each event. Attention is shown as a z-score against the training period: 0 is a normal day, and +2 is two standard deviations above normal. The charts show SBERT. The ranks in the table cover all four encoders.
+
+The clearest case is the US 'Liberation Day' tariffs in April 2025. The trade channel jumps to +7.5 on the first session after the announcement and stays well above normal for about two weeks. Trade is the top channel in all four encoders.
+
+After the Silicon Valley Bank collapse, the risk channel peaks at about +2 a few days later and stays mostly above normal for about three weeks. It ranks first in GloVe and FinBERT, second in SBERT and fourth in FastText.
+
+The October 7 attack is our weak spot. Geo does rise, but trade, emerging markets and oil rise even more, so geo only ranks between third and sixth. That makes geo our weakest channel, which we list as a limitation.
+
+To be clear, this slide only checks that the features pick up the right topic. It says nothing about whether the rupiah moved. That is what the previous slide tested."
+
+
+==================================================
+SLIDE 12 - What the Models Used
+==================================================
+
+"Finally, what did the models actually rely on?
+
+We ran SHAP on the XGBoost models from row C5, which uses rates, the channels and novelty. SHAP splits each prediction into how much each feature pushed it. Text features account for about 52% of the importance for direction and 55% for large moves. Novelty and the trade, oil and emerging-market channels contribute most. So the models do use the news heavily.
+
+Next, the error table. For large moves, we compared that model with the rates-only model day by day. On the 20 days where only the text model was right, the average move was 0.36% and novelty was 0.82. On the 32 days where only the rates model was right, it was 0.19% and 0.68. So the text model wins on big days with unusual news, which is exactly where news should matter.
+
+We also read the headlines behind the biggest text effects. For large moves, FastText pulled on-topic headlines such as 'Strait of Hormuz tensions flare'. For direction, GloVe sometimes pulled irrelevant ones: 'Bakery tourism is booming' was counted as trade news. GloVe's sense of topic is too loose, which helps explain why direction is weaker.
+
+The last bullet fits this picture. On large moves, validation scores predict test scores well, with a correlation of 0.78 across our ablation rows. On direction it is only 0.10, so choices made on validation are close to random there.
+
+So the bottom line is that the models lean on the text heavily, but with only 176 test days that does not become a gain we can prove."
+
+
+==================================================
+ANSWERS FOR LIKELY QUESTIONS (slides 9-12)
+==================================================
+
+Q: What is MCC, and why not accuracy?
+A: Matthews correlation coefficient. It runs from -1 to +1, and 0 means no better than chance. About 58% of test days are 'up', so a model that always says 'up' gets 0.58 accuracy while learning nothing. MCC gives that model 0.
+
+Q: Did the novelty gate actually trust the news more on unusual days?
+A: No. That was the hypothesis, but the meta-model learned the opposite for the encoders we used. The gate weight was negative: -0.35 for GloVe on direction and -0.18 for FastText on large moves. That means it trusted the text slightly LESS on novel days. Gated late fusion (C6) did not beat the baseline on either target.
+
+Q: The report says 3 of the 48 horizon intervals exclude zero. Isn't that a delayed effect?
+A: All three are the 5-session cumulative large move. There the baseline broke down: its test MCC fell to -0.190, because it flagged 44% of days as large moves when only 19% were. The text models scored only 0.003 to 0.047, so the 'gain' comes from the baseline failing, not from the text. 3 of 48 is also close to the 2.4 you would expect by chance.
+
+Q: Why not just use SBERT, since it scored best on direction?
+A: Choosing the encoder by its test score would make the result look better than it really is. We fixed the rule in advance: pick on validation, score the test set once. Validation picked GloVe.
+
+Q: Why does the tariff spike start on 8 April, not 2 April?
+A: 8 April was the first JISDOR session after the announcement, because Indonesian markets were closed for the Eid holidays. The trade line is also already high in early March because of earlier US tariffs on China, Canada and Mexico.
+
+Q: If text has 52-55% of the SHAP importance, why is there no gain?
+A: SHAP shows how much the model USES a feature, not whether that use is correct. A tree model can rely heavily on features that do not generalise. The ablation measures whether the predictions actually improve, and they do not reliably improve.
+
+Q: How big a gain could 176 test days detect?
+A: Roughly 0.15 MCC. Smaller real effects would be hidden by noise, which is why the next step is a longer test period, with large moves as the main target.
+
+Q: Why is the large-move threshold 0.34%?
+A: It is the 75th percentile of absolute daily returns in the training period, so about a quarter of days count as large moves. It is fitted on training data only.
